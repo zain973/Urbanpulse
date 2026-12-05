@@ -1,0 +1,2 @@
+Flask>=3.0
+Pillow>=10.0   # required: validates/re-encodes uploads and powers the photo-verification checks

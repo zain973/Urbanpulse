@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Live Map — UrbanPulse{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>html,body{overflow:hidden;}</style>
+{% endblock %}
+{% block body %}
+<div class="shell">
+  <div class="topbar">
+    <a class="topbar__logo" href="{{ url_for('console') }}"><span class="brand__dot"></span>UrbanPulse</a>
+    <div class="topbar__nav">
+      <a href="{{ url_for('console') }}" class="active">Live Map</a>
+      <a href="#" id="nav-my-reports">My Reports</a>
+      {% if current_user.role == 'admin' %}<a href="{{ url_for('admin_page') }}">Admin Console</a>{% endif %}
+      {% if current_user.role == 'worker' %}<a href="{{ url_for('worker_page') }}">Job Board</a>{% endif %}
+    </div>
+    <div class="topbar__right">
+      <div class="topbar__live"><span class="pulse-dot"></span> LIVE</div>
+      <div class="topbar__user">Signed in as <strong>{{ current_user.name }}</strong></div>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('logout') }}" style="color:#fff;border-color:rgba(255,255,255,0.2)">Log out</a>
+    </div>
+  </div>
+
+  <div class="console-body">
+    <div class="rail">
+      <div class="filter-group">
+        <h3>Search</h3>
+        <div class="search-box">
+          <input type="text" id="f-search" placeholder="Search a place or report…" autocomplete="off">
+          <div class="search-results" id="search-results"></div>
+        </div>
+      </div>
+      <div class="filter-group">
+        <h3>Status</h3>
+        <div class="chip-list" id="f-status">
+          <div class="chip active" data-value="">All</div>
+          {% for s in statuses %}<div class="chip" data-value="{{ s }}">{{ s }}</div>{% endfor %}
+        </div>
+      </div>
+      <div class="filter-group">
+        <h3>Category</h3>
+        <div class="chip-list" id="f-category">
+          <div class="chip active" data-value="">All</div>
+          {% for c in categories %}<div class="chip" data-value="{{ c }}">{{ c }}</div>{% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="stat-strip">
+        <div class="stat-strip__item total"><span class="n" id="s-total">—</span><span class="l">Total</span></div>
+        <div class="stat-strip__item reported"><span class="n" id="s-reported">—</span><span class="l">Reported</span></div>
+        <div class="stat-strip__item claimed"><span class="n" id="s-claimed">—</span><span class="l">Claimed</span></div>
+        <div class="stat-strip__item progress"><span class="n" id="s-progress">—</span><span class="l">In progress</span></div>
+        <div class="stat-strip__item resolved"><span class="n" id="s-resolved">—</span><span class="l">Resolved</span></div>
+      </div>
+      <button class="btn btn-amber map-fab" id="btn-report">+ Report an issue</button>
+    </div>
+
+    <div class="rail rail--right">
+      <h3>Live activity</h3>
+      <div id="feed-list"><div class="feed-empty">Waiting for activity…</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Report issue -->
+<div class="modal-backdrop" id="modal-report">
+  <div class="modal">
+    <div class="modal__head">
+      <div><h2>Report an issue</h2><p class="sub" style="margin:0;font-size:13px;">Set the location and describe what's wrong.</p></div>
+      <button class="modal__close" data-close>&times;</button>
+    </div>
+    <form id="form-report">
+      <div class="field">
+        <label>Location</label>
+        <div class="location-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-use-location">📍 Use current location</button>
+          <span class="hint" id="geo-status"></span>
+        </div>
+        <div class="pick-location" id="pick-map"></div>
+        <div class="hint" id="pick-coords">Use your location, or tap the map to drop a pin.</div>
+      </div>
+      <div class="field">
+        <label for="r-title">Title</label>
+        <input id="r-title" name="title" placeholder="e.g. Deep pothole near main gate" required maxlength="200">
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="r-category">Category</label>
+          <select id="r-category" name="category">
+            {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="r-address">Address / landmark</label>
+          <input id="r-address" name="address" placeholder="Nearest landmark" maxlength="200">
+        </div>
+      </div>
+      <div class="field">
+        <label for="r-desc">Description</label>
+        <textarea id="r-desc" name="description" rows="4" placeholder="Describe the issue — mention any immediate danger." required maxlength="4000"></textarea>
+        <div class="hint">Priority is set automatically from the category and your description.</div>
+      </div>
+      <div class="field">
+        <label>Photo <span style="font-weight:400;color:var(--text-muted);">(optional, but helps the worker and the ward office)</span></label>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-add-photo">📷 Take or choose a photo</button>
+        <input type="file" id="r-photo-input" accept="image/*" style="display:none;">
+        <div class="photo-preview" id="photo-preview" style="display:none;">
+          <img id="photo-preview-img" alt="Selected issue photo">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-remove-photo">Remove photo</button>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-block" type="submit" id="btn-submit-report">Submit report</button>
+    </form>
+  </div>
+</div>
+
+<!-- Issue detail -->
+<div class="modal-backdrop" id="modal-detail"><div class="modal" id="modal-detail-content"></div></div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+  window.URBANPULSE = { userId: {{ current_user.id }}, center: [12.9716, 77.5946] };
+</script>
+<script src="{{ url_for('static', filename='js/utils.js') }}"></script>
+<script src="{{ url_for('static', filename='js/console.js') }}"></script>
+{% endblock %}
